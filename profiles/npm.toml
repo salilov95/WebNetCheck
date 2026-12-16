@@ -1,0 +1,7 @@
+name = "npm"
+description = "Веб-доступ к npm и связанным доменам"
+base_url = "https://www.npmjs.com/"
+static_hosts = ["www.npmjs.com","registry.npmjs.org"]
+discover_html = true
+check_assets = true
+probe_urls = ["https://registry.npmjs.org/npm/latest"]

@@ -1,0 +1,6 @@
+name = "Telegram Web"
+description = "Веб-доступ к Telegram Web и связанным доменам"
+base_url = "https://web.telegram.org/"
+static_hosts = ["web.telegram.org","telegram.org","t.me"]
+discover_html = true
+check_assets = true

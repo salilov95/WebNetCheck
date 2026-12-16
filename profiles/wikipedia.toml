@@ -1,0 +1,6 @@
+name = "Wikipedia"
+description = "Веб-доступ к Wikipedia и связанным доменам"
+base_url = "https://ru.wikipedia.org/"
+static_hosts = ["ru.wikipedia.org","upload.wikimedia.org","commons.wikimedia.org"]
+discover_html = true
+check_assets = true

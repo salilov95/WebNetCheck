@@ -1,0 +1,7 @@
+name = "PyPI"
+description = "Веб-доступ к PyPI и связанным доменам"
+base_url = "https://pypi.org/"
+static_hosts = ["pypi.org","files.pythonhosted.org"]
+discover_html = true
+check_assets = true
+probe_urls = ["https://pypi.org/pypi/pip/json"]

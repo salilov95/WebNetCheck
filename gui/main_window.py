@@ -19,6 +19,7 @@ from netcheck.profiles import load_all
 from netcheck.report import save_html, save_json, summary_text
 from netcheck.util import fmt_ms, human_bytes
 
+from .history import HistoryPanel
 from .storage import make_settings
 from .theme import DARK, LIGHT, MONO_FONT, qss, status_color
 from .widgets import DiagCard, LayerStack, RttBarDelegate, SortItem, app_icon, status_icon
@@ -145,6 +146,13 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"WebNetCheck {__version__}")
         self.setWindowIcon(app_icon())
         self.resize(1360, 860)
+        self.monitor_options = None
+        self.cycle = 0
+        self.last_status = None
+        self.closing = False
+        self.repeat = QTimer(self)
+        self.repeat.setSingleShot(True)
+        self.repeat.timeout.connect(self.start)
         self._build()
         self._apply_theme()
         self._restore_inputs()
@@ -195,6 +203,9 @@ class MainWindow(QMainWindow):
         self.settings_btn = QToolButton()
         self.settings_btn.setText("Параметры")
         self.settings_btn.clicked.connect(self._open_settings)
+        logo = QLabel()
+        logo.setPixmap(self.windowIcon().pixmap(32, 32))
+        r1.addWidget(logo)
         r1.addWidget(name)
         r1.addSpacing(10)
         r1.addWidget(self.target, 1)
@@ -255,7 +266,31 @@ class MainWindow(QMainWindow):
         self.extip_lbl.setToolTip("Внешний адрес и оператор, под которыми этот компьютер виден в интернете")
         r2.addWidget(self.extip_lbl)
         tv.addLayout(r2)
+        self.profile_desc.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.extip_lbl.setMaximumWidth(250)
         v.addWidget(top)
+        controls = QHBoxLayout()
+        controls.setSpacing(10)
+        controls.setContentsMargins(18, 8, 16, 0)
+        self.monitor = QPushButton("Начать мониторинг", objectName="monitor")
+        self.monitor.setToolTip("Повторять выбранные проверки после каждой паузы. Возможен большой расход трафика.")
+        self.monitor.clicked.connect(self.toggle_monitor)
+        self.interval = QSpinBox()
+        self.interval.setRange(1, 1440)
+        self.interval.setSuffix(" мин")
+        self.interval.setValue(5)
+        self.watch = QLabel("Разовая проверка", objectName="muted")
+        self.watch.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        controls.addWidget(self.monitor)
+        controls.addWidget(QLabel("Пауза", objectName="muted"))
+        controls.addWidget(self.interval)
+        controls.addWidget(self.watch, 1)
+        self.totals = {}
+        for key, label in [("OK", "Успешно"), ("WARN", "Замечания"), ("FAIL", "Сбои")]:
+            chip = QLabel(objectName=key)
+            self.totals[key] = (chip, label)
+            controls.addWidget(chip)
+        v.addLayout(controls)
 
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setChildrenCollapsible(False)
@@ -290,6 +325,8 @@ class MainWindow(QMainWindow):
         self.verdict_title.setWordWrap(True)
         self.verdict_text = QLabel("", objectName="verdictText")
         self.verdict_text.setWordWrap(True)
+        self.verdict_text.setTextFormat(Qt.TextFormat.PlainText)
+        self.verdict_title.setTextFormat(Qt.TextFormat.PlainText)
         self.verdict_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         vt.addWidget(self.verdict_title)
         vt.addWidget(self.verdict_text)
@@ -367,6 +404,8 @@ class MainWindow(QMainWindow):
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(5000)
         self.tabs.addTab(self.log, "Журнал")
+        self.history = HistoryPanel(self.settings)
+        self.tabs.addTab(self.history, "История")
 
         bottom = QWidget(objectName="bottombar")
         bh = QHBoxLayout(bottom)
@@ -486,6 +525,9 @@ class MainWindow(QMainWindow):
     # --- запуск --------------------------------------------------------------------------
     def _reset_results(self):
         self.report = None
+        self.counts = dict.fromkeys(self.totals, 0)
+        for chip, label in self.totals.values():
+            chip.setText(f"{label}   0")
         self.tree.clear()
         self.groups: dict[str, QTreeWidgetItem] = {}
         self.group_worst: dict[str, int] = {}
@@ -540,12 +582,45 @@ class MainWindow(QMainWindow):
             min_asset_size=self.opts["min_kib"] * 1024, timeout=self.opts["timeout"],
             stall_timeout=self.opts["stall"], ca_file=self.opts["ca"] or None, ping_count=self.opts["pings"])
 
-    def start(self, *_):
-        if self.worker is not None and self.worker.isRunning():
+    def _lock_controls(self, locked):
+        for widget in (self.target, self.profile, self.family, self.route, self.proxy, self.forced_ip,
+                       self.checks_btn, self.settings_btn, self.interval, self.run_btn):
+            widget.setEnabled(not locked)
+        if not locked:
+            self._route_changed()
+
+    def toggle_monitor(self):
+        if self.monitor_options:
+            self.stop()
             return
-        o = self._options()
+        opts = self._options()
+        if not opts:
+            return
+        profile = self.profiles.get(opts.profile)
+        if profile and "api" in opts.checks and any(
+                probe.method.upper() not in ("GET", "HEAD") for probe in profile.api_probes):
+            self.status.setText("Для мониторинга отключите API-пробы с методами кроме GET и HEAD.")
+            return
+        self.monitor_options = opts
+        self.cycle = 0
+        self.last_status = None
+        self.incidents = 0
+        self.monitor.setText("Завершить мониторинг")
+        self.start()
+
+    def start(self, *_):
+        if self.closing or self.worker is not None:
+            return
+        if self.monitor_options and self.sender() is not self.repeat and self.cycle:
+            return
+        o = self.monitor_options or self._options()
         if o is None:
             return
+        self._lock_controls(True)
+        self.monitor.setEnabled(bool(self.monitor_options))
+        if self.monitor_options:
+            self.cycle += 1
+            self.watch.setText(f"Мониторинг   /   Проверка №{self.cycle}")
         self._save_inputs()
         self._reset_results()
         self.verdict_title.setText("Идёт проверка")
@@ -561,6 +636,16 @@ class MainWindow(QMainWindow):
         self.worker.start()
 
     def stop(self, *_):
+        self.repeat.stop()
+        self.monitor_options = None
+        self.setWindowTitle(f"WebNetCheck {__version__}")
+        self.monitor.setText("Начать мониторинг")
+        self.watch.setText("Разовая проверка")
+        if self.worker is None:
+            self._lock_controls(False)
+            self.stop_btn.setEnabled(False)
+        else:
+            self.monitor.setEnabled(False)
         if self.engine is not None and self.worker is not None and self.worker.isRunning():
             self.engine.stop()
             self.status.setText("Останавливаю: дожидаюсь текущих сетевых операций…")
@@ -568,15 +653,27 @@ class MainWindow(QMainWindow):
 
     def _finished(self, *_):
         _trace("worker finished")
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self.worker.deleteLater()
+        self.worker = None
+        self.engine = None
+        if self.monitor_options:
+            seconds = self.interval.value() * 60
+            self.repeat.start(seconds * 1000)
+            when = time.strftime("%H:%M:%S", time.localtime(time.time() + seconds))
+            self.watch.setText(f"Запусков: {self.cycle}   •   Инцидентов: {self.incidents}   •   Далее в {when}")
+        else:
+            self._lock_controls(False)
+            self.monitor.setEnabled(True)
+            self.stop_btn.setEnabled(False)
+        if self.closing:
+            QTimer.singleShot(0, self.close)
         self.elapsed.stop()
         self._tick()
         self.stack.set_active(None)
 
     def eventFilter(self, obj, ev):
         if (ev.type() == QEvent.Type.KeyPress and ev.key() == Qt.Key.Key_Escape
-                and self.worker is not None and self.worker.isRunning()
+                and (self.monitor_options or self.worker is not None)
                 and QApplication.activeModalWidget() is None and QApplication.activePopupWidget() is None):
             self.stop()
             return True
@@ -588,9 +685,11 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self._save_inputs()
-        if self.worker is not None and self.worker.isRunning():
-            self.engine.stop()
-            self.worker.wait(3000)
+        self.closing = True
+        self.stop()
+        if self.worker is not None:
+            e.ignore()
+            return
         super().closeEvent(e)
 
     # --- события движка --------------------------------------------------------------------
@@ -636,6 +735,11 @@ class MainWindow(QMainWindow):
         return g
 
     def _ev_check(self, c):
+        key = c.status.value
+        if key in self.totals:
+            chip, label = self.totals[key]
+            self.counts[key] += 1
+            chip.setText(f"{label}   {self.counts[key]}")
         if "extip_direct" in c.tags or ("extip_proxy" in c.tags and not self.extip_lbl.text()):
             self.extip_lbl.setText("Внешний IP: " + c.summary)
         self.log.appendPlainText(f"   {c.status.value:<4} {c.title} [{c.target}]: {c.summary}"
@@ -728,6 +832,17 @@ class MainWindow(QMainWindow):
 
     def _ev_done(self, report):
         self.report = report
+        if self.persist:
+            self.history.refresh(report)
+        if self.monitor_options:
+            current = report.overall.value
+            if current == "FAIL" and self.last_status != current:
+                self.incidents += 1
+            if self.last_status != current and (self.last_status or current == "FAIL"):
+                QApplication.alert(self, 6000)
+                QApplication.beep()
+                self.setWindowTitle(f"WebNetCheck {__version__}   •   {current}")
+            self.last_status = current
         self.stack.set_active(None)
         self.progress.setValue(self.progress.maximum())
         n_fail = sum(1 for c in report.checks if c.status == Status.FAIL)
@@ -738,6 +853,8 @@ class MainWindow(QMainWindow):
         for b in (self.copy_btn, self.html_btn, self.json_btn):
             b.setEnabled(True)
         # открыть вкладку, где виден корень проблемы
+        if self.tabs.currentWidget() == self.history:
+            return
         if any(a.status == Status.FAIL for a in report.assets):
             self.tabs.setCurrentWidget(self.assets)
         else:
@@ -759,9 +876,11 @@ class MainWindow(QMainWindow):
         fg = "#FFFFFF" if status in ("OK", "FAIL", "INFO") or (status == "WARN" and t.name == "light") else t.bg
         if not status:
             fg = t.muted
-        self.verdict_badge.setText({"INFO": "СТОП"}.get(status, status) if status else "—")
+        if status and t.name == "dark":
+            fg = t.bg
+        self.verdict_badge.setText({"INFO": "СТОП", "SKIP": "Н/Д", "FAIL": "СБОЙ", "WARN": "ВНИМ."}.get(status, status) if status else "•")
         self.verdict_badge.setStyleSheet(f"background: {col}; color: {fg}; border-radius: 8px; "
-                                         f"font-size: 17pt; font-weight: 700;")
+                                         f"font-size: 13pt; font-weight: 700;")
 
     def _clear_diag(self):
         while self.diag_layout.count():
@@ -772,20 +891,20 @@ class MainWindow(QMainWindow):
 
     def _show_diagnosis(self, r):
         shown = r.overall.value
-        if r.cancelled and shown == "OK":
+        if r.cancelled:
             shown = "INFO"   # прервано: зелёный «OK» был бы неправдой
         self._verdict_status = shown
         self._paint_verdict(shown)
         main = r.diagnosis[0] if r.diagnosis else None
         if main:
-            self.verdict_title.setText(main.title)
+            self.verdict_title.setText(main.title if main.confidence == "Наблюдение" else main.caption)
             self.verdict_text.setText(main.explanation)
         self._clear_diag()
         rest = r.diagnosis[1:]
         if main and main.next_steps:
             rest = [main.__class__(main.severity, "Что сделать в первую очередь", "", main.next_steps)] + rest
         for d in rest:
-            self.diag_layout.addWidget(DiagCard(self.t, d.severity.value, d.title, d.explanation, d.next_steps))
+            self.diag_layout.addWidget(DiagCard(self.t, d.severity.value, d.caption, d.explanation, d.next_steps))
         self.diag_layout.addStretch(1)
         if rest:
             self.diag_area.show()
@@ -845,6 +964,8 @@ class MainWindow(QMainWindow):
             self.tree.setCurrentItem(self.groups[layer])
 
     def _host_dbl(self, row, _col):
+        if self.worker or self.monitor_options:
+            return
         item = self.hosts.item(row, 1)
         if item:
             self.target.setText(f"https://{item.text()}/")

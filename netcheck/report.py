@@ -79,7 +79,7 @@ details{{margin-top:4px}}summary{{cursor:pointer;color:var(--muted);font-size:12
     a("</div><h2>Диагноз</h2>")
     for d in r.diagnosis:
         steps = "".join(f"<li>{_e(s)}</li>" for s in d.next_steps)
-        a(f'<div class="diag"><h3>{_pill(d.severity)} {_e(d.title)}</h3><div>{_e(d.explanation)}</div>'
+        a(f'<div class="diag"><h3>{_pill(d.severity)} {_e(d.caption)}</h3><div>{_e(d.explanation)}</div>'
           f'{"<ul>" + steps + "</ul>" if steps else ""}</div>')
 
     a("<h2>Проверки по слоям</h2><div class='scroll'><table><tr><th>Статус</th><th>Слой</th><th>Проверка</th>"
@@ -141,7 +141,7 @@ def summary_text(r: Report) -> str:
             lines.append(f"  {title}: {st.value}")
     lines.append("Диагноз:")
     for d in r.diagnosis:
-        lines.append(f"  [{d.severity.value}] {d.title} — {d.explanation}")
+        lines.append(f"  [{d.severity.value}] {d.caption} — {d.explanation}")
     bad = [c for c in r.checks if c.status == Status.FAIL]
     if bad:
         lines.append("Сбои:")

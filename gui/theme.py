@@ -24,14 +24,14 @@ class Tokens:
 
 
 DARK = Tokens(
-    name="dark", bg="#1B2129", panel="#232B36", panel2="#2A3340", line="#34404F", text="#DCE2EA",
-    muted="#8A97A8", accent="#5FA8D3", accent_text="#0F1720", ok="#4DB27F", warn="#DDA23B",
-    fail="#E2584F", info="#6E9BD0", skip="#5E6A7A", select="#2F4458",
+    name="dark", bg="#0D1422", panel="#141F31", panel2="#1C2A40", line="#2C405B", text="#EAF1FF",
+    muted="#A2B4CD", accent="#62DECC", accent_text="#0F1720", ok="#65E5AC", warn="#FFCA74",
+    fail="#FF8893", info="#88B7FF", skip="#7990AC", select="#22475B",
 )
 LIGHT = Tokens(
-    name="light", bg="#EEF1F4", panel="#FFFFFF", panel2="#F5F7F9", line="#D5DBE2", text="#1E2630",
-    muted="#5F6B7A", accent="#1F6FA3", accent_text="#FFFFFF", ok="#22844F", warn="#A86B00",
-    fail="#C53A31", info="#2F6DB0", skip="#8A94A0", select="#D6E6F3",
+    name="light", bg="#F1F5F9", panel="#FFFFFF", panel2="#F5F7F9", line="#D5DBE2", text="#1E2630",
+    muted="#5F6B7A", accent="#00766C", accent_text="#FFFFFF", ok="#22844F", warn="#A86B00",
+    fail="#C53A31", info="#2F6DB0", skip="#8A94A0", select="#CCEFE9",
 )
 
 UI_FONT = '"Segoe UI Variable Text", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif'
@@ -49,13 +49,21 @@ QMainWindow, QWidget#root {{ background: {t.bg}; }}
 QWidget#topbar {{ background: {t.panel}; border-bottom: 1px solid {t.line}; }}
 QWidget#bottombar {{ background: {t.panel}; border-top: 1px solid {t.line}; }}
 QLabel#muted, QLabel[role="muted"] {{ color: {t.muted}; }}
-QLabel#appname {{ font-size: 12pt; font-weight: 600; }}
+QLabel#OK, QLabel#WARN, QLabel#FAIL {{
+    background: {t.panel}; border-radius: 9px; font-weight: 600; padding: 6px 12px;
+}}
+QLabel#OK {{ color: {t.ok}; }}
+QLabel#WARN {{ color: {t.warn}; }}
+QLabel#FAIL {{ color: {t.fail}; }}
+QPushButton#monitor {{ color: {t.accent}; background: {t.panel}; font-weight: 600; }}
+QPushButton#monitor:disabled {{ color: {t.muted}; }}
+QLabel#appname {{ color: {t.accent}; font-size: 13pt; font-weight: 600; }}
 QLabel#verdictTitle {{ font-size: 15pt; font-weight: 600; }}
 QLabel#verdictText {{ color: {t.text}; }}
 QLabel#profileDesc {{ color: {t.muted}; font-size: 9pt; }}
 
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
-    background: {t.panel2}; border: 1px solid {t.line}; border-radius: 6px; padding: 5px 8px;
+    background: {t.panel2}; border: 1px solid {t.line}; border-radius: 8px; padding: 5px 8px;
     selection-background-color: {t.select};
 }}
 QLineEdit#target {{ font-family: {MONO_FONT}; font-size: 11pt; padding: 7px 10px; }}
@@ -64,7 +72,7 @@ QComboBox::drop-down {{ border: none; width: 20px; }}
 QComboBox QAbstractItemView {{ background: {t.panel}; border: 1px solid {t.line}; selection-background-color: {t.select}; }}
 
 QPushButton, QToolButton {{
-    background: {t.panel2}; border: 1px solid {t.line}; border-radius: 6px; padding: 6px 12px;
+    background: {t.panel2}; border: 1px solid {t.line}; border-radius: 8px; padding: 6px 12px;
 }}
 QPushButton:hover, QToolButton:hover {{ border-color: {t.accent}; }}
 QPushButton:focus, QToolButton:focus {{ border: 1px solid {t.accent}; }}
@@ -82,7 +90,7 @@ QMenu::item:selected {{ background: {t.select}; }}
 QTabWidget::pane {{ border: 1px solid {t.line}; border-radius: 8px; background: {t.panel}; top: -1px; }}
 QTabBar::tab {{ background: transparent; color: {t.muted}; padding: 7px 14px; border: none;
     border-bottom: 2px solid transparent; }}
-QTabBar::tab:selected {{ color: {t.text}; border-bottom: 2px solid {t.accent}; }}
+QTabBar::tab:selected {{ color: {t.accent}; font-weight: 600; border-bottom: 2px solid {t.accent}; }}
 QTabBar::tab:hover {{ color: {t.text}; }}
 
 QTreeWidget, QTableWidget, QTextBrowser, QPlainTextEdit {{

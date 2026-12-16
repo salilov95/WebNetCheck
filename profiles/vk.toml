@@ -1,0 +1,6 @@
+name = "ВКонтакте"
+description = "Веб-доступ к ВКонтакте и связанным доменам"
+base_url = "https://vk.com/"
+static_hosts = ["vk.com","api.vk.com"]
+discover_html = true
+check_assets = true

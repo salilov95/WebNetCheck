@@ -1,0 +1,6 @@
+name = "GitLab"
+description = "Веб-доступ к GitLab и связанным доменам"
+base_url = "https://gitlab.com/"
+static_hosts = ["gitlab.com","docs.gitlab.com","about.gitlab.com"]
+discover_html = true
+check_assets = true

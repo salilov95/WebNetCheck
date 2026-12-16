@@ -106,7 +106,7 @@ class Diagnosis(unittest.TestCase):
     def test_port_filtered_when_icmp_ok(self):
         r = report(Check("icmp", "Ping", "ip", Status.OK, tags=["icmp_ok"]),
                    Check("tcp", "TCP 443", "ip", Status.FAIL, tags=["tcp_timeout", "tcp_main_timeout"]))
-        self.assertIn("TCP/443 фильтруется по пути", titles(r))
+        self.assertIn("TCP/443 не отвечает при доступном ICMP", titles(r))
 
     def test_port_closed(self):
         r = report(Check("tcp", "TCP 443", "ip", Status.FAIL, tags=["tcp_refused", "tcp_main_refused"]))
@@ -115,7 +115,7 @@ class Diagnosis(unittest.TestCase):
     def test_sni(self):
         r = report(Check("tcp", "TCP 443", "ip", Status.OK, tags=["tcp_ok", "tcp_main_ok"]),
                    Check("tls", "TLS", "ip", Status.FAIL, tags=["tls_net_reset", "tls_fail", "tls_sni_filtered"]))
-        self.assertEqual(titles(r)[0], "Фильтрация по SNI (DPI)")
+        self.assertEqual(titles(r)[0], "Возможна фильтрация по SNI")
 
     def test_16k_stall(self):
         r = report(Check("tcp", "TCP 443", "ip", Status.OK, tags=["tcp_main_ok"]),
@@ -130,7 +130,7 @@ class Diagnosis(unittest.TestCase):
     def test_ipv6_broken(self):
         r = report(Check("tcp", "TCP 443", "a", Status.OK, family="IPv4", tags=["tcp_main_ok"]),
                    Check("tcp", "TCP 443", "b", Status.FAIL, family="IPv6", tags=["tcp_main_timeout"]))
-        self.assertIn("Сломан IPv6, IPv4 работает", titles(r))
+        self.assertIn("Сбой по IPv6 при успешной проверке IPv4", titles(r))
 
     def test_all_ok(self):
         r = report(Check("http", "GET", "u", Status.OK, tags=["http_ok"]))
@@ -354,12 +354,12 @@ class BlockDiagnosis(unittest.TestCase):
     def test_quic_filtered_but_tcp_ok(self):
         r = report(Check("tls", "TLS", "ip", Status.OK, tags=["tls_ok", "direct"]),
                    Check("udp", "QUIC", "www.youtube.com", Status.FAIL, tags=["quic_sni_filtered"]))
-        self.assertIn("QUIC (HTTP/3) не проходит, TCP — проходит", titles(r))
+        self.assertIn("Нет ответа QUIC", titles(r))
 
     def test_throttling(self):
         r = report(Check("content", "Скорость", "test.googlevideo.com", Status.FAIL, "60 против 2000",
                          tags=["speed_throttled", "direct"]))
-        self.assertEqual(titles(r)[0], "Замедление по имени (SNI)")
+        self.assertEqual(titles(r)[0], "Разница скорости при смене SNI")
 
     def test_voice_bypasses_proxy(self):
         udp = Check("udp", "UDP", "интернет", Status.OK,
@@ -376,12 +376,12 @@ class BlockDiagnosis(unittest.TestCase):
 
     def test_udp_blocked(self):
         r = report(Check("udp", "UDP", "интернет", Status.WARN, tags=["udp_blocked"]))
-        self.assertIn("UDP наружу не проходит", titles(r))
+        self.assertIn("Нет ответов STUN", titles(r))
 
     def test_geo_block_by_service(self):
         r = report(Check("http", "GET", "u", Status.WARN, tags=["http_403", "direct"]),
                    Check("http", "GET", "u", Status.OK, tags=["http_ok", "via_proxy"]))
-        self.assertIn("Сервис не пускает с вашего адреса", titles(r))
+        self.assertIn("Напрямую HTTP 403, через прокси запрос проходит", titles(r))
 
 
 class Profiles(unittest.TestCase):

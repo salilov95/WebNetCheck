@@ -69,6 +69,11 @@ class Diagnosis:
     title: str
     explanation: str
     next_steps: list[str] = field(default_factory=list)
+    confidence: str = "Наблюдение"
+
+    @property
+    def caption(self) -> str:
+        return f"{self.confidence} · {self.title}"
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -149,8 +154,10 @@ class Report:
 
     @property
     def overall(self) -> Status:
-        s = worst(c.status for c in self.checks)
-        return s if s in (Status.FAIL, Status.WARN) else (Status.OK if self.checks else Status.SKIP)
+        s = worst([c.status for c in self.checks] + [d.severity for d in self.diagnosis])
+        if self.cancelled:
+            return Status.SKIP
+        return s if s.rank >= Status.OK.rank else Status.SKIP
 
     def by_tag(self, tag: str) -> list[Check]:
         return [c for c in self.checks if tag in c.tags]

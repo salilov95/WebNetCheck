@@ -4,7 +4,7 @@
     python cli.py https://example.com --family v4 --json report.json
     python cli.py --list-profiles
 
-Коды выхода: 0 — проверки пройдены, 1 — есть сбой, 2 — неверные аргументы.
+Коды выхода: 0 — проверки пройдены, 1 — есть сбой, 2 — неверные аргументы, 3 — нет данных.
 """
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def main(argv=None) -> int:
 
     print("\n== Диагноз " + "=" * 55)
     for d in rep.diagnosis:
-        print(f"  {color(d.severity.value.ljust(4), d.severity.value)}  {d.title}")
+        print(f"  {color(d.severity.value.ljust(4), d.severity.value)}  {d.caption}")
         print(f"        {d.explanation}")
         for s in d.next_steps:
             print(f"        → {s}")
@@ -146,6 +146,8 @@ def main(argv=None) -> int:
     if a.html:
         save_html(rep, a.html)
         print(f"HTML: {a.html}")
+    if rep.overall == Status.SKIP:
+        return 3
     return 1 if rep.overall == Status.FAIL else 0
 
 

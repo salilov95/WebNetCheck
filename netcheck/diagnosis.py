@@ -24,8 +24,21 @@ def _fam(r: Report, tag: str, fam: str) -> bool:
 
 
 def diagnose(r: Report) -> list[Diagnosis]:
+    if r.cancelled:
+        return [Diagnosis(Status.INFO, "Проверка прервана",
+                          f"Получено результатов: {len(r.checks)}. Итог не сформирован.",
+                          confidence="Недостаточно данных")]
+    if r.overall == Status.SKIP:
+        return [Diagnosis(Status.INFO, "Нет результатов для оценки",
+                          "Выберите применимые к цели проверки или проверьте доступность маршрута.",
+                          confidence="Недостаточно данных")]
     out: list[Diagnosis] = []
-    add = lambda sev, title, text, steps=(): out.append(Diagnosis(sev, title, text, list(steps)))  # noqa: E731
+
+    def add(sev, title, text, steps=(), confidence="Наблюдение"):
+        # Не повышаем тяжесть необязательной проверки выше результата измерений.
+        if sev == Status.FAIL and r.overall != Status.FAIL:
+            sev = r.overall if r.overall != Status.OK else Status.INFO
+        out.append(Diagnosis(sev, title, text, list(steps), confidence))
 
     if _has(r, "fatal"):
         c = _with(r, "fatal")[0]
@@ -35,23 +48,17 @@ def diagnose(r: Report) -> list[Diagnosis]:
     # --- DNS -----------------------------------------------------------------
     dns_dead = False
     if _has(r, "dns_nx_everywhere"):
-        add(Status.FAIL, "Имени не существует",
-            "Все резолверы отвечают NXDOMAIN. Это не сетевая проблема: опечатка в имени, домен не "
-            "продлён или запись удалена.", ["Проверить написание имени", "whois домена / DNS-зону у владельца"])
+        add(Status.FAIL, "DNS вернул NXDOMAIN",
+            "Проверьте написание имени, наличие записи в зоне и политику DNS.")
         dns_dead = True
     elif _has(r, "dns_all_fail"):
-        add(Status.FAIL, "DNS не работает вообще",
-            "Ни системный резолвер, ни публичные, ни DoH не вернули адрес. Вероятно, нет сети или "
-            "весь DNS-трафик (UDP/53 и DoH) закрыт.", ["ipconfig /all — шлюз и DNS-серверы",
-                                                         "Проверить доступ в интернет по IP"])
+        add(Status.FAIL, "DNS не вернул адрес",
+            "Проверенные источники не дали адреса для этого имени. Проверьте домен и доступность DNS.")
         dns_dead = True
     elif _has(r, "dns_system_broken"):
-        add(Status.FAIL, "Сломан локальный/корпоративный DNS",
-            "Системный резолвер Windows не разрешает имя, а публичные резолверы и DoH — разрешают. "
-            "Проблема в DNS-сервере из настроек сетевого адаптера (или в его форвардинге), а не у сервиса. "
-            "Если так отвечает DNS провайдера и только для этого сервиса — имя блокируется на уровне DNS.",
-            ["ipconfig /flushdns и повторить", "nslookup <имя> <DNS-сервер> — проверить каждый настроенный",
-             "Проверить условную пересылку/фильтрацию на корпоративном DNS"])
+        add(Status.FAIL, "Системный DNS не разрешил имя",
+            "Внешний источник вернул адрес. Возможны локальная политика DNS, устаревший кэш или сбой резолвера.",
+            ["Сравнить ответы настроенных DNS-серверов"], "Гипотеза")
         dns_dead = True
     elif _has(r, "dns_bogus"):
         add(Status.FAIL, "DNS возвращает заглушку",
@@ -71,7 +78,7 @@ def diagnose(r: Report) -> list[Diagnosis]:
             "роутера, недоступный при включённом VPN, или устаревшая запись в настройках адаптера.",
             ["ipconfig /all — у какого адаптера прописан этот сервер", "Убрать его или поставить последним"])
     if _has(r, "dns_udp53_blocked") and not dns_dead:
-        add(Status.INFO, "Исходящий UDP/53 закрыт",
+        add(Status.INFO, "Нет ответов публичных DNS по UDP/53",
             "Публичные DNS по UDP/53 не отвечают, но системный резолвер работает. Обычная политика "
             "корпоративной сети: DNS разрешён только через свои серверы.")
     if dns_dead:
@@ -82,13 +89,8 @@ def diagnose(r: Report) -> list[Diagnosis]:
     proxy_ok = any(c.status == Status.OK and "via_proxy" in c.tags and c.layer in ("tls", "http") for c in r.checks)
     direct_http_ok = any(c.status == Status.OK and "direct" in c.tags and c.layer == "http" for c in r.checks)
     if direct_fail and proxy_ok and not direct_http_ok:
-        add(Status.INFO, "Прямого доступа нет, работает через прокси",
-            "До цели напрямую не подключиться, а через прокси всё проходит. "
-            + ("При этом к другим адресам интернет напрямую есть — закрыты именно адреса сервиса "
-               "(блокировка по IP). " if _has(r, "control_ok") else "Для корпоративной сети это ожидаемо. ")
-            + "Приложения, не использующие системный прокси (WinHTTP, CLI-утилиты), работать не будут.",
-            ["netsh winhttp import proxy source=ie — передать прокси WinHTTP-приложениям",
-             "Для CLI: переменные HTTPS_PROXY/NO_PROXY"])
+        add(Status.INFO, "Через прокси соединение установлено",
+            "Прямая попытка TCP завершилась ошибкой. Сравните результаты для каждого адреса и маршрута.")
     proxy_fail = [c for c in r.checks if "via_proxy" in c.tags and c.status == Status.FAIL]
     if proxy_fail and direct_http_ok:
         add(Status.WARN, "Через прокси не работает, напрямую — работает",
@@ -97,7 +99,7 @@ def diagnose(r: Report) -> list[Diagnosis]:
     # --- TCP ---------------------------------------------------------------------
     tcp_dead = False
     main_tcp = [c for c in r.checks if c.layer == "tcp" and any(t.startswith("tcp_main_") for t in c.tags)]
-    if main_tcp and not any("tcp_main_ok" in c.tags for c in main_tcp) and not proxy_ok:
+    if main_tcp and not any("tcp_main_ok" in c.tags for c in main_tcp) and not proxy_ok and any(c.status == Status.FAIL for c in main_tcp):
         tcp_dead = True
         codes = {t for c in main_tcp for t in c.tags if t.startswith("tcp_main_")}
         port = re.sub(r"\D", "", main_tcp[0].title) or "?"
@@ -107,29 +109,27 @@ def diagnose(r: Report) -> list[Diagnosis]:
                 "отклоняет фильтр с REJECT.", ["Проверить, что сервис запущен и слушает порт",
                                                "Сравнить с другого сегмента сети"])
         elif _has(r, "icmp_ok", "trace_ok"):
-            add(Status.FAIL, f"TCP/{port} фильтруется по пути",
-                "ICMP до хоста проходит, а SYN на порт остаётся без ответа: пакеты молча отбрасывает "
-                "межсетевой экран (свой, корпоративный или провайдера).",
-                ["Test-NetConnection <host> -Port " + port, "Проверить правила исходящего трафика / ACL",
-                 "Сравнить с другой сети (мобильный интернет)"])
+            add(Status.FAIL, f"TCP/{port} не отвечает при доступном ICMP",
+                "Возможны фильтрация, перегрузка или потеря пакетов. ICMP и TCP могут обрабатываться по-разному.",
+                ["Повторить проверку с другой сети"], "Гипотеза")
         elif "tcp_main_unreachable" in codes or _has(r, "icmp_unreachable"):
             add(Status.FAIL, "Нет маршрута до хоста",
                 "Стек или маршрутизатор сообщает «хост/сеть недоступны». Смотрите последний ответивший хоп "
-                "в трассировке — дальше него пакеты не уходят.", ["route print — маршрут по умолчанию",
+                "в трассировке. Следующие узлы могут не отвечать на ICMP.", ["route print — маршрут по умолчанию",
                                                                  "tracert <IP> — где обрывается"])
         elif _has(r, "control_ok"):
             last = _last_hop(r)
             add(Status.FAIL, "Адреса сервиса недоступны, интернет работает",
-                "К другим адресам в интернете TCP проходит, а к адресам сервиса — нет ни ICMP, ни TCP. "
-                "Так выглядит блокировка по IP-адресу на пути; реже — авария самого сервиса."
+                "К другим адресам в интернете TCP проходит, а к проверенным адресам сервиса подключиться не удалось. "
+                "Возможны ошибка маршрута, ограничение доступа или сбой сервиса."
                 + (f" Последний ответивший хоп: {last}." if last else ""),
                 ["Проверить с другой сети (мобильный интернет)",
-                 "Посмотреть status-страницу сервиса — если там всё в норме, режет сеть",
+                 "Посмотреть status-страницу сервиса",
                  "Сравнить с маршрутом «Через системный прокси», если прокси или VPN включён"])
         else:
             last = _last_hop(r)
             add(Status.FAIL, "Хост недоступен",
-                "Ни ICMP, ни TCP не получают ответа. Либо хост выключен, либо весь трафик к нему "
+                "Соединение по TCP не установлено. Возможно, узел выключен или трафик к нему "
                 "отбрасывается." + (f" Последний ответивший хоп: {last}." if last else ""),
                 ["Проверить с другой сети", "Уточнить у владельца сервиса, жив ли он"])
     if tcp_dead:
@@ -140,14 +140,14 @@ def diagnose(r: Report) -> list[Diagnosis]:
     _ipv6_and_misc(r, add)
 
     # --- TLS -----------------------------------------------------------------------
+    if _has(r, "tls_transient"):
+        add(Status.WARN, "TLS прошёл со второй попытки", "Первый сбой не воспроизвёлся. Повторите замер позже.")
     if _has(r, "tls_sni_filtered"):
-        add(Status.FAIL, "Фильтрация по SNI (DPI)",
-            "TCP-соединение устанавливается, но рукопожатие с настоящим именем сайта в SNI обрывается, "
-            "а с нейтральным именем на тот же IP — проходит. Значит, на пути стоит DPI, который "
-            "режет соединения по имени хоста. С сервером всё в порядке."
-            + (" QUIC (UDP/443) с этим именем тоже не проходит." if _has(r, "quic_sni_filtered", "quic_blocked") else ""),
-            ["Проверить с другой сети (мобильный интернет)", "Корпоративная сеть — запросить исключение для домена",
-             "Если это провайдер — обращение в поддержку провайдера"])
+        add(Status.FAIL, "Возможна фильтрация по SNI",
+            "Две попытки TLS с исходным именем завершились ошибкой. Контрольное рукопожатие удалось. "
+            "Причиной может быть фильтрация или настройка виртуального хоста на сервере.",
+            ["Повторить проверку из другой сети", "Сравнить результаты на других адресах сервиса"],
+            "Гипотеза")
     elif _has(r, "tls_intercept"):
         c = _with(r, "tls_intercept")[0]
         add(Status.WARN, "TLS перехватывается",
@@ -174,32 +174,28 @@ def diagnose(r: Report) -> list[Diagnosis]:
     tls_net = [c for c in r.checks if "tls_fail" in c.tags and "tls_sni_filtered" not in c.tags]
     if tls_net and not _has(r, "tls_sni_filtered") and not _has(r, "tls_ok"):
         add(Status.FAIL, "TLS-рукопожатие не проходит",
-            f"TCP работает, но TLS обрывается: {tls_net[0].summary}. С нейтральным SNI тоже не работает — "
-            "значит, режется не имя, а TLS к этому IP целиком (или сервер не говорит TLS на этом порту).")
+            f"Ошибка TLS: {tls_net[0].summary}. Проверьте конфигурацию сервера и повторите из другой сети.")
 
     # --- QUIC ----------------------------------------------------------------------
     if _has(r, "quic_sni_filtered", "quic_blocked") and not _has(r, "tls_sni_filtered"):
         hosts = ", ".join(dict.fromkeys(c.target for c in _with(r, "quic_sni_filtered") + _with(r, "quic_blocked")))
         by_sni = _has(r, "quic_sni_filtered")
-        add(Status.WARN, "QUIC (HTTP/3) не проходит, TCP — проходит",
-            f"По UDP/443 сервер не отвечает ({hosts})"
-            + (", хотя с нейтральным именем на тот же адрес отвечает — QUIC режется по SNI. " if by_sni else
-               ", хотя к другим серверам QUIC работает. ")
-            + "Браузер сначала пробует HTTP/3, ждёт и только потом откатывается на TCP: сайт открывается "
-            "с задержкой, видео стартует медленно или подвисает.",
-            ["Сравнить с другой сети", "Для проверки отключить QUIC в браузере: chrome://flags → "
-             "Experimental QUIC protocol → Disabled, и посмотреть, ушла ли задержка"])
+        add(Status.WARN, "Нет ответа QUIC",
+            f"UDP/443 не отвечает ({hosts}). "
+            + ("При смене SNI ответ получен. Возможна фильтрация по имени." if by_sni else
+               "Контрольные серверы отвечают. Цель может не поддерживать QUIC."),
+            ["Сравнить с другой сетью"], "Гипотеза")
     elif _has(r, "quic_udp443_closed") and _has(r, "udp_ok"):
-        add(Status.INFO, "UDP/443 закрыт, остальной UDP работает",
-            "QUIC не проходит ни к одному серверу, хотя STUN по UDP отвечает. Сеть режет именно UDP/443 — "
-            "браузеры будут работать по TCP, HTTP/3 недоступен.")
+        add(Status.INFO, "STUN отвечает, QUIC не отвечает",
+            "Ответа по UDP/443 нет даже у контрольных серверов. Возможны ограничения UDP/443.",
+            confidence="Гипотеза")
 
     # --- HTTP ----------------------------------------------------------------------
     if _has(r, "http_5xx"):
         c = _with(r, "http_5xx")[0]
         add(Status.FAIL, "Сервис отвечает ошибкой 5xx",
-            f"{c.summary}. Сеть до сервиса исправна (DNS, TCP, TLS прошли), проблема в самом сервисе или "
-            "его бэкенде/балансировщике.", ["Посмотреть status-страницу сервиса", "Повторить позже"])
+            f"{c.summary}. Ответ мог сформировать сервис или "
+            "промежуточный узел.", ["Посмотреть status-страницу сервиса", "Повторить позже"])
     if _has(r, "http_451"):
         add(Status.FAIL, "Недоступно по юридическим причинам",
             "Сервер или промежуточный узел вернул HTTP 451 — ресурс заблокирован по требованию закона.")
@@ -207,10 +203,9 @@ def diagnose(r: Report) -> list[Diagnosis]:
     where = f" Ваш внешний адрес: {ext[0].summary}." if ext else ""
     direct_403 = any("http_403" in c.tags and "direct" in c.tags for c in r.checks)
     if direct_403 and any("http_ok" in c.tags and "via_proxy" in c.tags for c in r.checks):
-        add(Status.WARN, "Сервис не пускает с вашего адреса",
-            "Напрямую сервер отвечает 403, а через прокси тот же запрос проходит. Сеть до сервиса исправна — "
-            "доступ закрывает сам сервис (или его CDN/WAF) по адресу или стране клиента." + where,
-            ["Это ограничение на стороне сервиса, а не блокировка по пути: настройки сети его не снимут"])
+        add(Status.WARN, "Напрямую HTTP 403, через прокси запрос проходит",
+            "Ответ зависит от маршрута. Возможны разные правила CDN, авторизации или ограничения по IP." + where,
+            ["Сравнить заголовки и конечные адреса запросов"])
     elif _has(r, "http_403") and not _has(r, "http_ok"):
         add(Status.WARN, "Доступ запрещён (403)",
             "Сервер отвечает, но не пускает: гео-ограничение со стороны сервиса, WAF/антибот или блок-страница "
@@ -262,7 +257,7 @@ def diagnose(r: Report) -> list[Diagnosis]:
         where = ", ".join(human_bytes(a) for a in ats) or "?"
         if low_mtu:
             add(Status.FAIL, "Обрыв передачи + пониженный MTU",
-                f"Крупные объекты обрываются (на {where}), а Path MTU меньше 1500. Типичная MTU black hole: "
+                f"Крупные объекты обрываются (на {where}), а Path MTU меньше 1500. Возможный сценарий MTU black hole: "
                 "большие TCP-сегменты не проходят, а ICMP «нужна фрагментация» где-то отфильтрован.",
                 ["Временно уменьшить MTU: netsh interface ipv4 set subinterface \"<адаптер>\" mtu=1400 store=active",
                  "Включить MSS clamping на маршрутизаторе/VPN-шлюзе"])
@@ -281,18 +276,15 @@ def diagnose(r: Report) -> list[Diagnosis]:
     if slow:
         c = next((x for x in slow if "direct" in x.tags), slow[0])
         via_ok = any("speed_ok" in x.tags and "via_proxy" in x.tags for x in r.checks)
-        add(Status.FAIL, "Замедление по имени (SNI)",
-            f"Один и тот же объект с одного сервера: с именем {c.target} в SNI — {c.summary}. Сервер, маршрут и "
-            "объект одинаковы, отличается только имя, которое видит оборудование на пути. Значит, скорость "
-            "режется по имени — сайт открывается, а видео идёт рывками или в низком качестве."
-            + (" Через прокси замедления нет." if via_ok else ""),
-            ["Сравнить с другой сети (мобильный интернет)", "С сервисом и вашим каналом всё в порядке — "
-             "общий тест скорости этого не покажет"])
+        add(Status.FAIL, "Разница скорости при смене SNI",
+            f"Для {c.target} получено {c.summary}. Возможны ограничения по имени или колебания нагрузки."
+            + (" Через прокси разница не выявлена." if via_ok else ""),
+            ["Повторить замер несколько раз", "Сравнить с другой сетью"], "Гипотеза")
     if _has(r, "speed_sni_blocked") and not slow:
         c = _with(r, "speed_sni_blocked")[0]
         add(Status.FAIL, f"Соединения с именем {c.target} обрываются",
             f"К тому же серверу с настоящим именем загрузка идёт, а с именем {c.target} в SNI соединение не "
-            f"устанавливается: {c.summary}. Блокировка по SNI.", ["Сравнить с другой сети"])
+            f"устанавливается: {c.summary}. Возможна фильтрация по SNI.", ["Сравнить с другой сети"])
     if _has(r, "content_size_mismatch"):
         add(Status.FAIL, "Размер объекта не совпадает с заявленным",
             "Сервер заявил один Content-Length, а получено другое число байт без ошибки соединения. "
@@ -310,12 +302,10 @@ def diagnose(r: Report) -> list[Diagnosis]:
                               and any(t == "tls_fail" or t.startswith("http_err_") for t in c.tags)
                               for c in r.checks))
     if _has(r, "udp_blocked"):
-        add(Status.WARN, "UDP наружу не проходит",
-            "Ни один STUN-сервер не ответил: исходящий UDP закрыт (корпоративный firewall, гостевая сеть) или "
-            "весь трафик завёрнут в туннель только для TCP."
-            + (f" В этом сервисе по UDP работают {need} — они работать не будут, даже если сайт и чат открываются."
-               if need else " Голосовые и видеозвонки, WebRTC и HTTP/3 работать не будут."),
-            ["Проверить правила исходящего UDP на роутере/firewall", "Сравнить с другой сети"])
+        add(Status.WARN, "Нет ответов STUN",
+            "Проверенные серверы STUN не ответили. Возможны потеря пакетов, сбой серверов или ограничение UDP."
+            + (f" В зоне риска: {need}. Голосовой сервер напрямую не проверялся." if need else ""),
+            ["Повторить проверку из другой сети"], "Гипотеза")
     elif need and _has(r, "udp_bypasses_proxy"):
         c = _with(r, "udp_bypasses_proxy")[0]
         add(Status.WARN if direct_impaired else Status.INFO, "UDP идёт мимо прокси",
@@ -398,36 +388,27 @@ def diagnose(r: Report) -> list[Diagnosis]:
         add(Status.WARN, "Есть замечания",
             "; ".join(f"{c.title} ({c.target}): {c.summary}" for c in warn[:5]) + ("…" if len(warn) > 5 else ""))
     if r.overall == Status.OK and not [d for d in out if d.severity in (Status.FAIL, Status.WARN)]:
-        out.insert(0, Diagnosis(Status.OK, "Все проверенные слои в норме",
-                                "DNS, транспорт, TLS и HTTP отработали без ошибок"
-                                + (", крупные объекты доставляются целиком" if _has(r, "content_ok") else "")
-                                + ". Если пользователь всё равно жалуется — проверьте с его машины/сети и в его браузере.",
-                                []))
+        passed = [label for key, label in LAYERS if r.layer_status(key) == Status.OK]
+        skipped = sum(c.status == Status.SKIP for c in r.checks)
+        text = "Успешные проверки по разделам: " + ", ".join(passed) + "."
+        if skipped:
+            text += f" Пропущено проверок: {skipped}."
+        out.insert(0, Diagnosis(Status.OK, "Все проверенные слои в норме", text))
     order = {Status.FAIL: 0, Status.WARN: 1, Status.OK: 2, Status.INFO: 3, Status.SKIP: 4}
     out.sort(key=lambda d: order[d.severity])
-    if r.cancelled:
-        # прерванный прогон не имеет права на вердикт «всё в норме»
-        out = [d for d in out if d.severity != Status.OK]
-        done = [LAYER_TITLES[k] for k, _ in LAYERS if any(c.layer == k for c in r.checks)]
-        out.insert(0, Diagnosis(Status.INFO, "Проверка прервана",
-                                "Успели пройти слои: " + (", ".join(done) or "ни одного")
-                                + ". Остальные не проверялись, поэтому итогового вывода нет.", []))
     return out
 
 
 def _ipv6_and_misc(r: Report, add):
-    v6_bad = any(c.family == "IPv6" and c.status == Status.FAIL and c.layer in ("tcp", "tls", "http") for c in r.checks)
-    v4_ok = any(c.family == "IPv4" and c.status == Status.OK and c.layer in ("tcp", "http") for c in r.checks)
-    v4_bad = any(c.family == "IPv4" and c.status == Status.FAIL and c.layer in ("tcp", "tls", "http") for c in r.checks)
-    v6_ok = any(c.family == "IPv6" and c.status == Status.OK and c.layer in ("tcp", "http") for c in r.checks)
-    if v6_bad and v4_ok:
-        add(Status.WARN, "Сломан IPv6, IPv4 работает",
-            "У сервиса есть AAAA, но по IPv6 соединение не устанавливается. Клиенты, которые пробуют IPv6 "
-            "первым, получают задержки («Happy Eyeballs» спасает браузеры, но не все приложения).",
-            ["Проверить IPv6-маршрут и firewall", "Временный обход: приоритет IPv4 (netsh interface ipv6 set prefixpolicy)"])
-    if v4_bad and v6_ok:
-        add(Status.WARN, "Сломан IPv4, IPv6 работает",
-            "По IPv6 сервис доступен, по IPv4 — нет. Возможна проблема NAT/CGNAT или фильтрация IPv4-адресов.")
+    for failed, passed in (("IPv6", "IPv4"), ("IPv4", "IPv6")):
+        for c in r.checks:
+            if c.family != failed or c.status != Status.FAIL or c.layer not in ("tcp", "tls", "http"):
+                continue
+            if any(x.family == passed and x.layer == c.layer and x.title.replace(passed, "") == c.title.replace(failed, "")
+                   and x.status == Status.OK for x in r.checks):
+                add(Status.WARN, f"Сбой по {failed} при успешной проверке {passed}",
+                    f"Различается результат {c.title}. Сравните адреса и маршруты для обеих версий IP.")
+                break
 
 
 def _last_hop(r: Report) -> str:
