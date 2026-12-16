@@ -36,7 +36,11 @@ rem Editable copy of profiles next to the exe (it takes priority over the bundle
 xcopy /E /I /Y profiles dist\WebNetCheck\profiles >nul
 xcopy /E /I /Y profiles dist\webnetcheck-cli\profiles >nul
 
-set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+for %%d in (WebNetCheck webnetcheck-cli) do (
+  copy /Y LICENSE dist\%%d\ >nul || goto fail
+  copy /Y THIRD_PARTY_NOTICES.md dist\%%d\ >nul || goto fail
+)
+if not defined ISCC set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" goto no_inno
 rem Outside of a ( ) block on purpose: %APPVER% would expand before it is set

@@ -1,14 +1,14 @@
 ﻿; Установщик WebNetCheck (Inno Setup 6).
 ;
 ; Сборка (после build_exe.bat):
-;   ISCC.exe /DAppVersion=1.2.0 installer\webnetcheck.iss
+;   ISCC.exe /DAppVersion=1.3.0 installer\webnetcheck.iss
 ; Результат: dist\WebNetCheck-<версия>-setup.exe
 ;
 ; По умолчанию ставится для текущего пользователя без прав администратора
 ; (%LOCALAPPDATA%\Programs\WebNetCheck); в мастере можно выбрать установку для всех.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.0"
+  #error AppVersion must be supplied by the build
 #endif
 #ifndef GuiDir
   #define GuiDir "..\dist\WebNetCheck"
@@ -30,6 +30,8 @@ AppUpdatesURL=https://github.com/salilov95/WebNetCheck/releases
 DefaultDirName={autopf}\WebNetCheck
 DefaultGroupName=WebNetCheck
 DisableProgramGroupPage=yes
+AllowNoIcons=yes
+DisableDirPage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
@@ -45,6 +47,9 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+SetupLogging=yes
+VersionInfoCompany=salilov95
+VersionInfoProductName=WebNetCheck
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=WebNetCheck Setup
 
