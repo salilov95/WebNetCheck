@@ -1,5 +1,7 @@
 # WebNetCheck
 
+[![Версия](https://img.shields.io/github/v/release/salilov95/WebNetCheck)](https://github.com/salilov95/WebNetCheck/releases/latest)
+
 [![tests](https://github.com/salilov95/WebNetCheck/actions/workflows/tests.yml/badge.svg)](https://github.com/salilov95/WebNetCheck/actions/workflows/tests.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4)
@@ -9,7 +11,25 @@
 
 *Layer-by-layer reachability diagnostics for websites and APIs on Windows, with a GUI and a CLI. The interface is in Russian.*
 
-![Пример интерфейса WebNetCheck на тестовых данных](docs/screenshot.png)
+**[Скачать установщик 1.3.0 для Windows x64](https://github.com/salilov95/WebNetCheck/releases/download/v1.3.0/WebNetCheck-1.3.0-setup.exe)** · [Переносная версия](https://github.com/salilov95/WebNetCheck/releases/download/v1.3.0/WebNetCheck-1.3.0-portable.exe) · [Все сборки](https://github.com/salilov95/WebNetCheck/releases/latest)
+
+![Тёмная тема. Успешная проверка от DNS до загрузки ресурсов](docs/screenshot.png)
+
+<details>
+<summary>Светлая тема и разбор ошибки HTTP 503</summary>
+
+![Рекомендации при ошибке сервера](docs/diagnosis-light.png)
+
+</details>
+
+<details>
+<summary>История и сравнение двух запусков</summary>
+
+![Изменение результата HTTP и времени проверки](docs/history.png)
+
+</details>
+
+На снимках показаны демонстрационные данные.
 
 ## Зачем
 
@@ -33,7 +53,17 @@ WebNetCheck проходит слои по порядку и выдаёт выв
 
 Консольная версия — `webnetcheck-cli-<версия>-win64.zip` или компонент установщика (`cli\webnetcheck-cli.exe` в папке программы).
 
-Exe не подписаны, поэтому SmartScreen при первом запуске может предупредить: «Подробнее» → «Выполнить в любом случае».
+### Установка и проверка файла
+
+1. Скачайте файл с окончанием `-setup.exe`. В мастере выберите установку для себя или всех пользователей.
+2. Выберите папку, при необходимости оставьте консольный компонент и включите ярлык на рабочем столе.
+3. Откройте WebNetCheck через меню «Пуск». Удалить программу можно в разделе «Установленные приложения» Windows.
+
+Сборки не подписаны. Перед запуском сравните SHA-256 файла с соответствующей строкой в [SHA256SUMS.txt](https://github.com/salilov95/WebNetCheck/releases/download/v1.3.0/SHA256SUMS.txt). В PowerShell из папки загрузки выполните
+
+```powershell
+Get-FileHash .\WebNetCheck-1.3.0-setup.exe -Algorithm SHA256
+```
 
 ### Из исходников
 
@@ -170,7 +200,7 @@ build_exe.bat
 
 `rebuild_and_test.bat` делает полный цикл: тесты, сборка, прогон обоих exe. Результаты пишутся в `_verify\`.
 
-Релизы собирает GitHub Actions: при пуше тега `v*` workflow `release` собирает все варианты на Windows, проверяет установщик тихой установкой и удалением и прикладывает файлы к релизу. Тег должен совпадать с `__version__` в `netcheck\__init__.py`. Ручной запуск (Actions → release → Run workflow) собирает то же самое в артефакт без публикации.
+Релизы собирает GitHub Actions: при отправке тега `vX.Y.Z` или создании ветки `release/vX.Y.Z` на текущем коммите main workflow `release` собирает все варианты на Windows, проверяет установщик тихой установкой и удалением и прикладывает файлы к релизу. При выпуске из ветки тег создаётся автоматически. Версия должна совпадать с `__version__` в `netcheck\__init__.py`. Ручной запуск (Actions → release → Run workflow) собирает то же самое в артефакт без публикации.
 
 ## Тесты
 
@@ -178,7 +208,7 @@ build_exe.bat
 python -m unittest discover -s tests
 ```
 
-45 тестов логики: поиск Path MTU, traceroute, анализ DNS, правила диагноза, разбор ресурсов страницы, настройки прокси, STUN, ключи и пакеты QUIC (векторы RFC 9001), вердикты теста скорости, определение переносной сборки. Интернет и Qt для них не нужны.
+52 теста логики: поиск Path MTU, traceroute, анализ DNS, правила диагноза, разбор ресурсов страницы, настройки прокси, STUN, ключи и пакеты QUIC (векторы RFC 9001), вердикты теста скорости, определение переносной сборки. Интернет и Qt для них не нужны.
 
 ## Структура
 

@@ -2,7 +2,15 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
-## [Не выпущено] — 1.3.0
+## [Не выпущено]
+
+## [1.3.0] — 2026-12-16
+
+### Поставка для Windows
+
+- В релиз включены установщик, переносная версия, два архива и контрольные суммы SHA-256. Установщик позволяет выбрать папку, консольный компонент и ярлыки.
+
+### Диагностика и интерфейс
 
 - Добавлены мониторинг в открытом окне, оповещения о смене статуса и локальная история с сопоставлением двух запусков.
 - Обновлены обе цветовые темы и счётчики проверок. Добавлены шесть веб-профилей.
@@ -48,7 +56,8 @@
 - Экспорт отчёта в HTML и JSON, копирование сводки.
 - Сборка exe через PyInstaller: `build_exe.bat`.
 
-[Не выпущено]: https://github.com/salilov95/WebNetCheck/compare/v1.2.0...HEAD
-[1.2.0]: https://github.com/salilov95/WebNetCheck/compare/v1.1.0...v1.2.0
+[Не выпущено]: https://github.com/salilov95/WebNetCheck/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/salilov95/WebNetCheck/compare/v1.1.0...v1.3.0
+[1.2.0]: https://github.com/salilov95/WebNetCheck/commit/e29d8b8e5730bc4b6e7fde5f5b6a0053d8db8e35
 [1.1.0]: https://github.com/salilov95/WebNetCheck/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/salilov95/WebNetCheck/releases/tag/v1.0.0
